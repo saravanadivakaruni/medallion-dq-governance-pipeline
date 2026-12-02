@@ -61,20 +61,23 @@ Every row with a wrong-signed quantity also has a price of zero or less, which i
 ## Architecture
 
 ```mermaid
-flowchart LR
-    A["online_retail.csv<br/>541,909 rows"] --> B["BRONZE<br/>raw text + audit columns"]
-    B --> C["SILVER staged<br/>536,641 rows<br/>deduplicated, typed, standardized"]
+flowchart TD
+    A["online_retail.csv<br/>541,909 rows"] --> B
+    subgraph UC["Unity Catalog governance: descriptions, tags, lineage"]
+        direction TB
+        B["BRONZE<br/>raw text + audit columns"]
+        C["SILVER staged<br/>536,641 rows"]
+        G["SILVER clean<br/>533,626 rows"]
+        H["GOLD<br/>sales tables"]
+    end
+    B --> C
     C --> D["Data quality engines<br/>Great Expectations, Soda Core, PySpark"]
-    D --> E{"Critical rule<br/>broken?"}
+    D --> E{"Critical rule broken?"}
     E -- yes --> F["QUARANTINE<br/>3,015 rows + reasons"]
-    E -- no --> G["SILVER clean<br/>533,626 rows"]
-    G --> H["GOLD<br/>sales tables"]
+    E -- no --> G
+    G --> H
     D --> I["GOLD<br/>DQ scorecard"]
     I --> J["Alert: a critical breach fails the run"]
-    K["Unity Catalog<br/>descriptions, tags, lineage"] -.-> B
-    K -.-> C
-    K -.-> G
-    K -.-> H
 ```
 
 | Layer | Tables | What happens |
@@ -108,7 +111,7 @@ Thresholds were set from the profiling results and have not yet been tuned over 
 
 Governance files in `governance/`: business glossary, critical data elements, ownership matrix, data classification,
 data dictionary and the rule definitions. Notebook `07` reads the ownership, classification and critical-data-element files
-and writes them into Unity Catalog as tags, so the documents and the catalog cannot drift apart.
+and writes them into Unity Catalog as tags, so the documents and the catalog cannot drift apart. `silver_retail` also enforces `NOT NULL` on `InvoiceNo` and a `CHECK (UnitPrice > 0)` constraint, so rows that break these rules cannot be written to the validated table.
 
 ![Lineage](docs/lineage.png)
 ![Tags and descriptions](docs/uc_tags.png)
