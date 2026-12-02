@@ -49,6 +49,15 @@ rows instead of deleting them, and proves the result with three independent calc
 
 A row can break more than one rule, so the quarantine reason counts overlap (3,015 rows in total).
 
+| Quarantine reason(s) | Rows |
+|---|---|
+| unit_price_positive | 1,176 |
+| unit_price_positive and quantity_sign_matches_invoice_type | 1,336 |
+| country_in_reference | 503 |
+| **Total quarantined** | **3,015** |
+
+Every row with a wrong-signed quantity also has a price of zero or less, which is consistent with stock adjustments being recorded as sales lines.
+
 ## Architecture
 
 ```mermaid
@@ -101,8 +110,8 @@ Governance files in `governance/`: business glossary, critical data elements, ow
 data dictionary and the rule definitions. Notebook `07` reads the ownership, classification and critical-data-element files
 and writes them into Unity Catalog as tags, so the documents and the catalog cannot drift apart.
 
-![Lineage](docs/Lineage.png)
-![Tags and descriptions](docs/UC_tags.png)
+![Lineage](docs/lineage.png)
+![Tags and descriptions](docs/uc_tags.png)
 
 ## How the results were verified
 
