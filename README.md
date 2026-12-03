@@ -494,13 +494,3 @@ Potential future enhancements:
 - Expand validation coverage to additional data quality dimensions.
 
 ---
-
-## 13. Author
-
-**Saravana Divakaruni**
-
-Data Quality Engineering | Data Governance | Data Management
-
-[LinkedIn](https://www.linkedin.com/in/saravanadivakaruni/)
-
-[GitHub](https://github.com/saravanadivakaruni)
