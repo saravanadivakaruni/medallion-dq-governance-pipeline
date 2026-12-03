@@ -1,169 +1,506 @@
+
 # Medallion Data Quality and Governance Pipeline
 
-A Bronze-Silver-Gold pipeline on Databricks (PySpark, Delta Lake) for the UCI Online Retail dataset.
-Eleven data quality rules are measured by **Great Expectations** and **Soda Core** and independently re-counted in plain PySpark.
-Rows that break a critical rule are **quarantined** with their reasons. Tables are governed in **Unity Catalog**
-(descriptions, ownership and classification tags, lineage). A data quality **scorecard** is published, and a
-critical-rule breach fails the run.
+An end-to-end Bronze-Silver-Gold data quality pipeline built using Databricks, PySpark, Delta Lake, Great Expectations, Soda Core, and Unity Catalog.
 
-> Business roles (owners, stewards) in the governance files are illustrative. The dataset has no real organisation.
+The project processes the UCI Online Retail dataset and demonstrates data profiling, rule-based validation, duplicate handling, exception quarantine, independent validation, data quality scorecards, metadata management, and data governance documentation.
 
-## Why this project
+The pipeline uses three validation approaches:
+- Great Expectations
+- Soda Core
+- Independent PySpark validation
 
-Raw retail transactions contain missing identifiers, duplicate rows, zero prices, stock adjustments recorded as
-negative sales, and countries that are not countries. Reporting directly on this data would overstate or
-distort revenue. This project profiles the problems, defines rules for them, enforces the rules, isolates the bad
-rows instead of deleting them, and proves the result with three independent calculations.
+Ten executable data quality rules are evaluated across the three validation approaches. An additional duplicate-removal metric is included in the final scorecard, producing eleven reported quality measures.
 
-## Results (run 20261127043900)
+> **Project context:** This is a portfolio implementation using a public retail dataset. Business owners, data stewards, and custodians listed in the governance artefacts are illustrative roles created for demonstration purposes. They are not verified organisational assignments.
 
-| Metric | Value |
-|---|---|
-| Rows in the source file | 541,909 |
-| Exact duplicate rows removed | 5,268 (0.97%) |
-| Rows after deduplication (Silver staged) | 536,641 |
-| Rows quarantined (critical rule failures) | 3,015 (0.562%) |
-| Clean Silver rows | 533,626 |
-| Sales lines in Gold (no cancellations, product codes only) | 522,005 |
-| Products / months covered | 3,791 / 13 (Dec 2010 to Dec 2011, last month partial) |
-| Total units / total revenue | 5,557,495 / 10,240,921 (dataset currency) |
-| Great Expectations, Soda and PySpark agree | 10 of 10 rules |
+---
 
-### Data quality scorecard
+## 1. Project Objectives
 
-| Rule | Dimension | Severity | Rows failed | Pass rate % | Threshold % | Status |
-|---|---|---|---|---|---|---|
-| values_parseable | Validity | critical | 0 | 100.000 | 99 | PASS |
-| invoice_no_not_null | Completeness | critical | 0 | 100.000 | 99 | PASS |
-| unit_price_positive | Validity | critical | 2,512 | 99.532 | 99 | PASS |
-| invoice_date_in_range | Validity | critical | 0 | 100.000 | 99 | PASS |
-| quantity_sign_matches_invoice_type | Consistency | critical | 1,336 | 99.751 | 99 | PASS |
-| country_in_reference | Reference data | critical | 503 | 99.906 | 99 | PASS |
-| exact_duplicate_rows | Uniqueness | critical | 5,268 | 99.028 | 98 | PASS |
-| customer_id_not_null | Completeness | warning | 135,037 | 74.837 | 70 | PASS |
-| description_not_null | Completeness | warning | 1,454 | 99.729 | 99 | PASS |
-| stock_code_pattern | Consistency | warning | 2,989 | 99.443 | 98 | PASS |
-| invoice_stock_key_unique | Uniqueness | warning | 10,619 | 98.021 | 95 | PASS |
+The objective is to demonstrate how data quality controls and governance metadata can be incorporated into a medallion-style data pipeline.
 
-![Scorecard](docs/scorecard.png)
+The project focuses on:
 
-A row can break more than one rule, so the quarantine reason counts overlap (3,015 rows in total).
+- Profiling raw data to identify quality issues.
+- Removing exact duplicate records.
+- Standardising text fields and converting data types.
+- Implementing rule-based data quality checks.
+- Measuring data quality across multiple dimensions.
+- Comparing validation results from independent engines.
+- Quarantining records that fail critical quality rules.
+- Generating curated Gold reporting tables.
+- Publishing data quality scorecards.
+- Documenting business glossary terms, critical data elements, data classification, ownership roles, and data lineage.
 
-| Quarantine reason(s) | Rows |
-|---|---|
-| unit_price_positive | 1,176 |
-| unit_price_positive and quantity_sign_matches_invoice_type | 1,336 |
-| country_in_reference | 503 |
-| **Total quarantined** | **3,015** |
+---
 
-Every row with a wrong-signed quantity also has a price of zero or less, which is consistent with stock adjustments being recorded as sales lines.
+## 2. Dataset Information
 
-## Architecture
+**Dataset:** UCI Online Retail
+
+**Source:** UCI Machine Learning Repository
+
+**Original records:** 541,909
+
+**Original columns:** 8
+
+**Period covered:** 1 December 2010 to 9 December 2011
+
+The dataset contains transactional retail information, including invoice numbers, product codes, descriptions, quantities, invoice dates, unit prices, customer identifiers, and countries.
+
+The dataset is useful for demonstrating data quality issues such as:
+
+- Missing customer identifiers.
+- Missing product descriptions.
+- Exact duplicate transactions.
+- Zero or negative unit prices.
+- Invalid quantity and invoice-type combinations.
+- Country values requiring reference validation.
+- Non-product stock codes.
+- Repeated invoice and stock-code combinations.
+
+Raw dataset files are not committed to this repository. Follow the execution instructions to obtain and prepare the dataset.
+
+---
+
+## 3. Architecture
+
+The solution follows a Bronze-Silver-Gold processing pattern.
 
 ```mermaid
 flowchart TD
-    A["online_retail.csv<br/>541,909 rows"] --> B
-    subgraph UC["Unity Catalog governance: descriptions, tags, lineage"]
-        direction TB
-        B["BRONZE<br/>raw text + audit columns"]
-        C["SILVER staged<br/>536,641 rows"]
-        G["SILVER clean<br/>533,626 rows"]
-        H["GOLD<br/>sales tables"]
-    end
-    B --> C
-    C --> D["Data quality engines<br/>Great Expectations, Soda Core, PySpark"]
-    D --> E{"Critical rule broken?"}
-    E -- yes --> F["QUARANTINE<br/>3,015 rows + reasons"]
-    E -- no --> G
+    A["UCI Online Retail Dataset"] --> B["Bronze Layer"]
+    B --> C["Silver Staging"]
+    C --> D["Data Quality Validation"]
+
+    D --> E["Great Expectations"]
+    D --> F["Soda Core"]
+    D --> G["PySpark Validation"]
+
+    E --> H["Cross-Engine Comparison"]
+    F --> H
     G --> H
-    D --> I["GOLD<br/>DQ scorecard"]
-    I --> J["Alert: a critical breach fails the run"]
+
+    H --> I{"Critical rule failures?"}
+
+    I -->|Yes| J["Quarantine Records"]
+    I -->|No| K["Clean Silver Records"]
+
+    K --> L["Gold Reporting Tables"]
+    K --> M["Unity Catalog Metadata"]
+
+    H --> N["Data Quality Scorecard"]
+    L --> O["Independent Reconciliation"]
 ```
 
-| Layer | Tables | What happens |
-|---|---|---|
-| Bronze | `bronze_retail` | Data stored exactly as received, every column as text, plus audit columns |
-| Silver staged | `silver_staged` | Exact duplicates removed, text standardized, types converted with `try_cast`, country aliases mapped, two flag columns added |
-| Quality | `dq_rules`, `dq_check_results`, `dq_engine_comparison` | Rule registry, results from each engine, and a three-way comparison |
-| Silver clean / quarantine | `silver_retail`, `quarantine_retail` | Rows that pass every critical rule, and rows that break one, with the reasons |
-| Gold | `gold_sales_monthly_by_country`, `gold_top_products`, `gold_dq_scorecard`, `gold_dq_dimension_summary`, `gold_run_summary` | Business tables and the quality report |
+### Bronze Layer
 
-## Data quality rules
+The original dataset is ingested into a Delta table.
 
-| Rule | Dimension | What it checks | Severity | Threshold % | Why |
-|---|---|---|---|---|---|
-| values_parseable | Validity | Quantity, InvoiceDate and UnitPrice convert to their data types | critical | 99 | An unparseable value would silently become empty and corrupt revenue |
-| invoice_no_not_null | Completeness | InvoiceNo is present | critical | 99 | Every sale line must belong to an invoice |
-| unit_price_positive | Validity | UnitPrice > 0 | critical | 99 | Zero or negative prices break revenue; sample rows look like stock adjustments |
-| invoice_date_in_range | Validity | InvoiceDate between 2010-12-01 and 2011-12-31 | critical | 99 | Data covers Dec 2010 to Dec 2011; anything else is an entry or load error |
-| quantity_sign_matches_invoice_type | Consistency | Sales have Quantity > 0, cancellations (C invoices) have Quantity < 0 | critical | 99 | 1,336 rows have a negative quantity without a C invoice |
-| country_in_reference | Reference data | Country exists in the approved country list | critical | 99 | "Unspecified" and "European Community" are not countries |
-| exact_duplicate_rows | Uniqueness | Fully identical rows are removed in Silver | critical | 98 | 5,268 exact duplicates inflate sales |
-| customer_id_not_null | Completeness | CustomerID is present | warning | 70 | About 25% are guest checkouts, which are legitimate, so rows are kept |
-| description_not_null | Completeness | Description is present | warning | 99 | Descriptive field only |
-| stock_code_pattern | Consistency | StockCode matches the product pattern | warning | 98 | Postage, fees and similar codes are real business charges, not errors |
-| invoice_stock_key_unique | Uniqueness | (InvoiceNo, StockCode) is unique | warning | 95 | Repeated lines for one product on one invoice can be legitimate |
+The Bronze layer:
+- Preserves the original business columns as text.
+- Adds audit metadata.
+- Captures a pipeline run identifier.
+- Records ingestion timestamp and source file information.
 
-**Critical** rules send failing rows to quarantine, and a breach fails the run. **Warning** rules are measured and reported, and the rows stay.
-Thresholds were set from the profiling results and have not yet been tuned over multiple runs.
+### Silver Staging Layer
 
-## Governance
+The Silver staging process:
+- Removes exact duplicate records.
+- Standardises text fields.
+- Converts quantity, date, and price columns to appropriate data types.
+- Standardises selected country aliases.
+- Generates validation flags for parsing and quantity-sign checks.
 
-Governance files in `governance/`: business glossary, critical data elements, ownership matrix, data classification,
-data dictionary and the rule definitions. Notebook `07` reads the ownership, classification and critical-data-element files
-and writes them into Unity Catalog as tags, so the documents and the catalog cannot drift apart. `silver_retail` also enforces `NOT NULL` on `InvoiceNo` and a `CHECK (UnitPrice > 0)` constraint, so rows that break these rules cannot be written to the validated table.
+### Data Quality Validation
 
-![Lineage](docs/lineage.png)
-![Tags and descriptions](docs/uc_tags.png)
+The staged dataset is independently evaluated using three approaches:
 
-## How the results were verified
+| Engine | Implementation |
+|---|---|
+| Great Expectations | Validates a pandas representation of the staged data |
+| Soda Core | Executes SodaCL checks using DuckDB |
+| PySpark | Independently calculates rule-failure counts |
 
-1. Profiling (`scripts/explore.py`) found the issues before any rule was written (`docs/data_profile.md`).
-2. Great Expectations, Soda Core and PySpark independently counted the failing rows of every rule. The pipeline stops if they
-   disagree on a critical rule. They agreed on all ten.
-3. `scripts/check_gold_total.py` rebuilds the row counts, units, revenue, product count and month count straight from the Excel
-   file with pandas only. Notebook `07` compares the Databricks Gold tables with those numbers before it changes anything.
-4. Assertions check that staged rows equal quarantined plus clean rows, and that quarantine reason counts equal the rule counts.
+The three approaches are designed to compare the results of the same ten executable rules.
 
-## Repository layout
+### Quarantine and Clean Silver
 
+Records that fail at least one critical rule are written to the quarantine table with their failure reasons.
+
+Records that pass all critical rules are written to the clean Silver table.
+
+Warning-level failures are measured and reported but do not automatically cause records to be quarantined.
+
+### Gold Layer
+
+The Gold layer contains:
+- Monthly sales by country.
+- Top products by revenue.
+- Data quality scorecard.
+- Data quality dimension summary.
+- Pipeline run summary.
+
+---
+
+## 4. Data Quality Rules and Dimensions
+
+The project implements ten executable validation rules.
+
+### Rule Catalogue
+
+| Rule | Dimension | Severity | Validation |
+|---|---|---|---|
+| values_parseable | Validity | Critical | Quantity, InvoiceDate, and UnitPrice must be convertible to their expected data types |
+| invoice_no_not_null | Completeness | Critical | InvoiceNo must be populated |
+| unit_price_positive | Validity | Critical | UnitPrice must be greater than zero |
+| invoice_date_in_range | Validity | Critical | InvoiceDate must fall within the defined dataset date range |
+| quantity_sign_matches_invoice_type | Consistency | Critical | Sales must have positive quantities and cancellation invoices must have negative quantities |
+| country_in_reference | Reference Data | Critical | Country must exist in the approved country reference list |
+| customer_id_not_null | Completeness | Warning | CustomerID completeness is measured |
+| description_not_null | Completeness | Warning | Product description completeness is measured |
+| stock_code_pattern | Consistency | Warning | StockCode is checked against the configured product-code pattern |
+| invoice_stock_key_unique | Uniqueness | Warning | Repeated InvoiceNo and StockCode combinations are identified |
+
+### Additional Duplicate-Removal Metric
+
+Exact duplicate rows are removed during Silver staging.
+
+The duplicate-removal result is included as a separate metric in the Gold scorecard.
+
+It is not one of the ten executable rules compared across Great Expectations, Soda Core, and PySpark.
+
+### Data Quality Dimensions Covered
+
+The implemented controls cover:
+
+- Completeness
+- Validity
+- Consistency
+- Uniqueness
+- Reference Data
+
+Accuracy and Timeliness are not separately implemented as validation dimensions in this project.
+
+---
+
+## 5. Data Quality Results
+
+The following figures represent the documented example run:
+
+**Run ID:** `20261127043900`
+
+| Metric | Result |
+|---|---:|
+| Original source records | 541,909 |
+| Exact duplicate records removed | 5,268 |
+| Records after deduplication | 536,641 |
+| Records quarantined | 3,015 |
+| Clean Silver records | 533,626 |
+| Gold sales lines | 522,005 |
+| Distinct products | 3,791 |
+| Months covered | 13 |
+| Total units | 5,557,495 |
+| Total revenue | 10,240,921 |
+
+The quarantine percentage is calculated against the deduplicated staging population:
+
+`3,015 / 536,641 × 100 = 0.562%`
+
+### Validation Engine Comparison
+
+In the documented run, the three validation approaches reported matching failure counts for all ten executable rules.
+
+The separate duplicate-removal metric is included in the scorecard but is not included in the ten-rule engine comparison.
+
+### Data Quality Scorecard
+
+The final scorecard contains eleven measures:
+
+- Ten executable data quality rules.
+- One exact duplicate-removal metric.
+
+The scorecard records:
+- Records checked.
+- Records failed.
+- Pass rate.
+- Configured threshold.
+- Severity.
+- Validation status.
+- Engine comparison result, where applicable.
+
+A record can violate more than one critical rule. Therefore, individual failure-reason counts can overlap even though each quarantined record is counted only once.
+
+---
+
+## 6. Quarantine and Exception Management
+
+Critical-rule failures are handled through a quarantine process.
+
+The pipeline:
+1. Evaluates the critical validation rules.
+2. Identifies records that violate one or more critical rules.
+3. Creates a failure-reason field.
+4. Writes failed records into `quarantine_retail`.
+5. Writes passing records into `silver_retail`.
+6. Verifies that the staged record count equals the sum of clean and quarantined records.
+
+The quarantine process preserves failed records and their reasons instead of silently deleting them.
+
+Warning-level failures are reported through the quality results but do not automatically trigger quarantine.
+
+---
+
+## 7. Data Governance and Unity Catalog
+
+The repository includes governance artefacts designed to demonstrate metadata-driven data governance.
+
+### Governance Artefacts
+
+| File | Purpose |
+|---|---|
+| `business_glossary.csv` | Defines business terminology and related data columns |
+| `critical_data_elements.csv` | Identifies important fields and links them to quality checks |
+| `data_classification.csv` | Documents data classification and handling guidance |
+| `data_ownership_matrix.csv` | Documents illustrative owner, steward, and custodian roles |
+| `data_dictionary.md` | Describes Silver table fields, types, rules, and classifications |
+| `dq_rules.md` | Documents the data quality rule catalogue |
+| `ref_country.csv` | Provides the approved country reference values |
+
+### Unity Catalog Implementation
+
+The governance notebook uses the governance files to apply:
+- Table descriptions.
+- Table-level metadata tags.
+- Data domain information.
+- Illustrative owner, steward, and custodian role tags.
+- Column descriptions.
+- Column classification tags.
+- Critical Data Element tags.
+
+The notebook also reads metadata back from Unity Catalog and provides queries for inspecting table and column metadata.
+
+The governance implementation is demonstrative. Metadata role tags should not be interpreted as actual access-control grants or verified business ownership assignments.
+
+### Data Lineage
+
+The project includes a lineage visualisation for the documented pipeline.
+
+Databricks lineage can be inspected through the Unity Catalog interface for supported operations and workspace configurations.
+
+The optional system lineage query may not be available in every workspace edition.
+
+---
+
+## 8. Independent Reconciliation
+
+The project includes an independent pandas-based reconciliation script.
+
+File:
+
+`scripts/check_gold_total.py`
+
+The script rebuilds key metrics from the original Excel dataset independently of the Databricks Gold processing.
+
+It verifies:
+- Source row count.
+- Duplicate-removal count.
+- Quarantine count.
+- Clean record count.
+- Total units.
+- Revenue.
+- Distinct product count.
+- Number of months.
+
+This provides an independent check of the main pipeline outputs.
+
+---
+
+## 9. Repository Structure
+
+```text
+medallion-dq-governance-pipeline/
+│
+├── notebooks/
+│   ├── 01_bronze.py
+│   ├── 02_silver_clean.py
+│   ├── 03_dq_great_expectations.py
+│   ├── 04_dq_soda.py
+│   ├── 05_crosscheck_quarantine.py
+│   ├── 06_gold.py
+│   └── 07_unity_catalog_governance.py
+│
+├── scripts/
+│   ├── explore.py
+│   ├── prepare_data.py
+│   ├── check_ref.py
+│   ├── check_governance.py
+│   └── check_gold_total.py
+│
+├── governance/
+│   ├── business_glossary.csv
+│   ├── critical_data_elements.csv
+│   ├── data_classification.csv
+│   ├── data_ownership_matrix.csv
+│   ├── data_dictionary.md
+│   ├── dq_rules.md
+│   └── ref_country.csv
+│
+├── sodacl/
+│   └── checks.yml
+│
+├── docs/
+│   ├── data_profile.md
+│   ├── lineage.png
+│   ├── scorecard.png
+│   └── uc_tags.png
+│
+├── requirements.txt
+├── .gitignore
+└── README.md
 ```
-notebooks/    01_bronze, 02_silver_clean, 03_dq_great_expectations, 04_dq_soda,
-              05_crosscheck_quarantine, 06_gold, 07_unity_catalog_governance
-sodacl/       checks.yml (Soda checks as configuration)
-governance/   glossary, critical data elements, ownership, classification, dictionary, rules, reference countries
-scripts/      explore.py, prepare_data.py, check_ref.py, check_governance.py, check_gold_total.py
-docs/         data_profile.md and screenshots
+
+---
+
+## 10. Execution Instructions
+
+### Prerequisites
+
+- Databricks workspace with Unity Catalog access.
+- Python environment.
+- Access to the UCI Online Retail dataset.
+- Databricks serverless compute or a compatible compute environment.
+
+### Step 1: Obtain and Prepare the Dataset
+
+Download the UCI Online Retail Excel dataset and place it in the project's `data/` directory.
+
+Install the local Python requirements:
+
+```bash
+pip install -r requirements.txt
 ```
 
-## How to run
+Prepare the CSV:
 
-1. Download the UCI Online Retail dataset (dataset id 352) into `data/`. Raw data is not committed.
-2. `pip install -r requirements.txt`, then `python scripts/prepare_data.py` to create `data/online_retail.csv`.
-3. In Databricks Free Edition create the schema `workspace.dq_pipeline` and a volume `raw_files`. Upload `online_retail.csv`,
-   `governance/ref_country.csv`, `governance/data_ownership_matrix.csv`, `governance/data_classification.csv`,
-   `governance/critical_data_elements.csv` and `sodacl/checks.yml`.
-4. Import and run the notebooks in order, 01 to 07, on serverless compute.
-5. Optional: `python scripts/check_governance.py` and `python scripts/check_gold_total.py`.
+```bash
+python scripts/prepare_data.py
+```
 
-## Design decisions
+This creates:
 
-- **Bronze reads everything as text**, so bad values stay visible instead of silently becoming empty.
-- **Exact duplicates are removed before cleaning**, so the count matches the raw profiling (5,268).
-- **try_cast instead of cast**: serverless compute runs in strict ANSI mode, where a plain cast of a bad value crashes the job.
-- **Quarantine instead of delete**: bad rows keep their evidence and reasons, and can be fixed and replayed.
-- **Two severities**: missing CustomerID is only a warning, because guest checkouts are legitimate.
-- **Three engines**: independent counts expose rule drift. Great Expectations runs on pandas, Soda Core runs on DuckDB over a copy of the same table, and the third count is plain PySpark.
-- **Governance as code**: tags are generated from the governance files.
+`data/online_retail.csv`
 
-## Limitations and next steps
+### Step 2: Configure Databricks
 
-- Great Expectations and Soda Core run on in-memory copies of the table (pandas and DuckDB) because Spark-based integrations are unreliable on serverless compute. This suits about half a million rows, not billions.
-- The alert is a failed notebook run. No email or chat notification is configured.
-- The rule thresholds have not been tuned over multiple runs, and there is no scheduled run.
-- Owners and stewards are illustrative roles. Collibra and Microsoft Purview were not used.
-- Next: schedule the notebooks as a Databricks Job, add drift tracking across runs, and add a quarantine review workflow.
+Create the required schema:
 
-## Author
+`workspace.dq_pipeline`
 
-Saravana Divakaruni, [LinkedIn](https://www.linkedin.com/in/saravanadivakaruni/)
+Create a volume:
+
+`workspace.dq_pipeline.raw_files`
+
+Upload the following files to the volume:
+- `online_retail.csv`
+- `ref_country.csv`
+- `data_ownership_matrix.csv`
+- `data_classification.csv`
+- `critical_data_elements.csv`
+- `checks.yml`
+
+### Step 3: Execute the Notebooks
+
+Import and execute the notebooks in the following order:
+
+1. `01_bronze.py`
+2. `02_silver_clean.py`
+3. `03_dq_great_expectations.py`
+4. `04_dq_soda.py`
+5. `05_crosscheck_quarantine.py`
+6. `06_gold.py`
+7. `07_unity_catalog_governance.py`
+
+The Great Expectations and Soda notebooks install their respective packages as part of execution.
+
+### Step 4: Run Independent Checks
+
+From the project root, execute:
+
+```bash
+python scripts/check_governance.py
+python scripts/check_ref.py
+python scripts/check_gold_total.py
+```
+
+---
+
+## 11. Design Decisions
+
+### Bronze as Raw Text
+
+The Bronze layer stores source fields as text to preserve the original values and avoid premature type-conversion failures.
+
+### Duplicate Removal
+
+Exact duplicates are removed before the validation stage, and the number removed is recorded in the pipeline run log.
+
+### Safe Type Conversion
+
+`try_cast` and `try_to_timestamp` are used to handle invalid input values without terminating the entire transformation due to a failed cast.
+
+### Quarantine Instead of Deletion
+
+Records that fail critical validation rules are retained with their failure reasons for investigation and potential remediation.
+
+### Critical and Warning Severity
+
+Critical rules determine whether records are quarantined. Warning rules are measured and reported without automatically excluding the records.
+
+### Independent Validation
+
+Great Expectations, Soda Core, and PySpark provide separate implementations for comparing failure counts and identifying rule discrepancies.
+
+### Governance as Code
+
+Governance metadata is maintained in version-controlled files and used to generate table and column metadata in Unity Catalog.
+
+---
+
+## 12. Limitations and Future Enhancements
+
+Current limitations:
+
+- Great Expectations operates on a pandas representation of the staged data.
+- Soda Core operates on a DuckDB representation of the staged data.
+- The in-memory validation approach is appropriate for this demonstration dataset but is not designed as a direct solution for very large production-scale datasets.
+- The project does not currently implement scheduled pipeline execution.
+- No email or chat notification service is configured.
+- Thresholds are based on profiling and have not been calibrated using multiple historical runs.
+- Owner and steward roles are illustrative.
+- Governance metadata tags do not themselves grant access permissions.
+- The project uses Unity Catalog for its demonstrative governance metadata rather than enterprise governance platforms such as Collibra or Microsoft Purview.
+
+Potential future enhancements:
+
+- Configure scheduled Databricks Jobs.
+- Add run-over-run data quality trend tracking.
+- Introduce historical scorecard reporting.
+- Build a quarantine review and remediation workflow.
+- Configure email or chat notifications.
+- Add automated governance metadata verification.
+- Implement threshold tuning and anomaly detection.
+- Expand validation coverage to additional data quality dimensions.
+
+---
+
+## 13. Author
+
+**Saravana Divakaruni**
+
+Data Quality Engineering | Data Governance | Data Management
+
+[LinkedIn](https://www.linkedin.com/in/saravanadivakaruni/)
+
+[GitHub](https://github.com/saravanadivakaruni)
