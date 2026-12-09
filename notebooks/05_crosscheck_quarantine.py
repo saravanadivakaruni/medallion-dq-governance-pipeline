@@ -1,9 +1,9 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # 05 Preflight, cross-check of the data quality engines, and quarantine
-# MAGIC 1. Preflight: confirm that steps 1 to 8 left everything this notebook needs.
+# MAGIC 1. Preflight: confirm that the earlier pipeline steps left everything this notebook needs.
 # MAGIC 2. Compare failure counts: Great Expectations vs Soda vs plain PySpark.
-# MAGIC 3. Stop if the engines disagree on a critical rule.
+# MAGIC 3. Stop if the engines disagree on a critical rule; report warning-rule disagreements without stopping.
 # MAGIC 4. Move rows that fail a critical rule to `quarantine_retail` (with reasons); the rest go to `silver_retail`.
 
 # COMMAND ----------
@@ -132,7 +132,7 @@ for item in warning_mismatch:
 if critical_mismatch:
     raise Exception(f"Engines disagree on CRITICAL rules (name, gx, soda, spark): {critical_mismatch}")
 print("All engines agree on every critical rule." if not warning_mismatch else
-      "All engines agree on every critical rule (see notes above for warning rules).")
+      "Critical rules agree. WARNING: one or more warning-level rules differ; review the notes above.")
 
 # COMMAND ----------
 # Quarantine: rows that break any CRITICAL rule are set aside with the reasons written next to them
