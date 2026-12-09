@@ -44,7 +44,7 @@ per_engine = {r["engine"]: r["n"] for r in (spark.table(f"{SCHEMA}.dq_check_resu
 report(f"Great Expectations results for run {run_id}: {per_engine.get('great_expectations', 0)} rules (need 10)",
        per_engine.get("great_expectations", 0) == 10)
 report(f"Soda results for run {run_id}: {per_engine.get('soda', 0)} rules (need 10)",
-       per_engine.get("soda", 0) == 10, "run notebook 04 (Soda) before continuing", hard=False)
+       per_engine.get("soda", 0) == 10, "run notebook 04 (Soda) before continuing", hard=True)
 if hard_problems:
     raise Exception(f"Preflight failed: {hard_problems}")
 
@@ -55,16 +55,15 @@ print("\nPreflight finished. run_id:", run_id)
 # COMMAND ----------
 # The same 10 rules written a third time, in plain PySpark. Each condition is TRUE for a row that BREAKS the rule.
 CONDITIONS = {
-    "values_parseable":      ~C("_parse_ok"),
-    "invoice_no_not_null":   C("InvoiceNo").isNull(),
-    "unit_price_positive":   C("UnitPrice").isNotNull() & (C("UnitPrice") <= 0),
-    "invoice_date_in_range": C("InvoiceDate").isNotNull() & ~C("InvoiceDate").between(
-                                 F.lit(DATE_MIN).cast("timestamp"), F.lit(DATE_MAX).cast("timestamp")),
+    "values_parseable": ~C("_parse_ok"),
+    "invoice_no_not_null": C("InvoiceNo").isNull(),
+    "unit_price_positive": ~C("_unit_price_positive_ok"),
+    "invoice_date_in_range": ~C("_invoice_date_in_range_ok"),
     "quantity_sign_matches_invoice_type": ~C("_qty_sign_ok"),
-    "country_in_reference":  C("Country").isNotNull() & ~C("Country").isin(valid_countries),
-    "customer_id_not_null":  C("CustomerID").isNull(),
-    "description_not_null":  C("Description").isNull(),
-    "stock_code_pattern":    C("StockCode").isNotNull() & ~C("StockCode").rlike(STOCK_PATTERN),
+    "country_in_reference": ~C("_country_in_reference_ok"),
+    "customer_id_not_null": C("CustomerID").isNull(),
+    "description_not_null": C("Description").isNull(),
+    "stock_code_pattern": ~C("_stock_code_pattern_ok"),
 }
 
 # Count the failing rows of every rule in one pass over the table
@@ -94,8 +93,12 @@ comparison, critical_mismatch, warning_mismatch = [], [], []
 for name, rule in rules.items():
     gx_n, soda_n = gx_soda.get(name, (None, None))
     sp_n = spark_counts[name]
-    known = [v for v in (gx_n, soda_n, sp_n) if v is not None]
-    agree = len(set(known)) == 1
+    agree = (
+        gx_n is not None
+        and soda_n is not None
+        and sp_n is not None
+        and gx_n == soda_n == sp_n
+    )
     comparison.append((run_id, name, rule.severity, gx_n, soda_n, sp_n, agree))
     if not agree:
         (critical_mismatch if rule.severity == "critical" else warning_mismatch).append((name, gx_n, soda_n, sp_n))
@@ -132,7 +135,14 @@ for name, rule in rules.items():
 flagged = staged.withColumn(
     "fail_reasons", F.concat_ws(",", *[F.when(cond, F.lit(name)) for name, cond in critical]))
 
-helper_cols = ["_parse_ok", "_qty_sign_ok"]
+helper_cols = [
+    "_parse_ok",
+    "_qty_sign_ok",
+    "_unit_price_positive_ok",
+    "_invoice_date_in_range_ok",
+    "_country_in_reference_ok",
+    "_stock_code_pattern_ok",
+]
 quarantine = (flagged.filter(C("fail_reasons") != "")
               .drop(*helper_cols)
               .withColumn("_quarantined_ts", F.current_timestamp()))

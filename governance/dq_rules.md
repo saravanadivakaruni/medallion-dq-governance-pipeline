@@ -18,3 +18,28 @@ Pass rates below are estimated from the profiling run (before Silver cleaning), 
 
 **Critical** = rows that fail are moved to quarantine and a breach fails the pipeline run.
 **Warning** = measured and reported, rows are kept.
+
+## Null handling and validation semantics
+
+The pipeline uses explicit two-valued validation flags for rules involving
+parsed or reference-dependent fields.
+
+- A missing or unparseable Quantity, InvoiceDate, or UnitPrice fails
+  `values_parseable`.
+- A missing or non-positive UnitPrice fails `unit_price_positive`.
+- A missing or out-of-range InvoiceDate fails `invoice_date_in_range`.
+- A missing or unrecognized Country fails `country_in_reference`.
+- A missing or invalid StockCode fails `stock_code_pattern`.
+- A missing Quantity or a Quantity with an incorrect sign fails
+  `quantity_sign_matches_invoice_type`.
+- Missing InvoiceNo fails `invoice_no_not_null`.
+- Missing CustomerID and Description are measured by warning rules.
+
+Validation flags are always TRUE or FALSE; NULL is not treated as a pass.
+
+Great Expectations, Soda Core, and PySpark must evaluate the same rule
+definitions and produce identical failing-row counts before the
+cross-engine comparison is considered successful.
+
+The compound uniqueness rule is evaluated separately and must also be
+tested for consistent NULL-key behavior across all three engines.
