@@ -137,7 +137,7 @@ Warning-level failures are measured and reported but do not automatically cause 
 
 The Gold layer contains:
 - Monthly sales by country.
-- Top products by revenue.
+- Product performance by stock code: revenue, units, and orders for every valid product code. Despite the legacy table name `gold_top_products`, the current implementation does not apply a top-N limit.
 - Data quality scorecard.
 - Data quality dimension summary.
 - Pipeline run summary.
@@ -187,30 +187,32 @@ Accuracy and Timeliness are not separately implemented as validation dimensions 
 
 ## 5. Data Quality Results
 
-The following figures represent the documented example run:
+The following figures are from the latest successfully validated Databricks run:
 
-**Run ID:** `20261127043900`
+**Run ID:** `20261209092618228`
 
 | Metric | Result |
 |---|---:|
 | Original source records | 541,909 |
 | Exact duplicate records removed | 5,268 |
-| Records after deduplication | 536,641 |
+| Records after deduplication / staged | 536,641 |
 | Records quarantined | 3,015 |
 | Clean Silver records | 533,626 |
-| Gold sales lines | 522,005 |
-| Distinct products | 3,791 |
+| Monthly-country Gold aggregates | 289 |
+| Product performance rows | 3,791 |
 | Months covered | 13 |
 | Total units | 5,557,495 |
-| Total revenue | 10,240,921 |
+| Total revenue | £10,240,921 |
+| Gold scorecard measures | 11 |
+| Gold scorecard status FAIL count | 0 |
 
-The quarantine percentage is calculated against the deduplicated staging population:
+The row-count reconciliation is `536,641 = 3,015 + 533,626`. The quarantine percentage is calculated against the deduplicated staging population: `3,015 / 536,641 × 100 = 0.562%`.
 
-`3,015 / 536,641 × 100 = 0.562%`
+The independent pandas reconciliation passed for total units, revenue (within £5), product count, month count, and the pipeline row-count metrics. Historical scorecards were also verified for runs `20261127043900` and `20261209092618228` (11 scorecard rows and 5 dimension-summary rows per run).
 
 ### Validation Engine Comparison
 
-In the documented run, the three validation approaches reported matching failure counts for all ten executable rules.
+In the latest run, Great Expectations and Soda each produced ten rule results, and the preflight checks passed. The cross-engine notebook compares Great Expectations, Soda, and PySpark failure counts for every rule. A disagreement on a critical rule stops the pipeline; warning-rule disagreements are printed for review but do not stop quarantine processing. Do not interpret a successful preflight as proof that every warning-level count matched unless the comparison output confirms it.
 
 The separate duplicate-removal metric is included in the scorecard but is not included in the ten-rule engine comparison.
 
@@ -229,6 +231,23 @@ The scorecard records:
 - Severity.
 - Validation status.
 - Engine comparison result, where applicable.
+
+Latest-run Soda results (536,641 staged rows checked per rule):
+
+| Rule | Failed rows | Pass rate | Threshold | Severity | Status |
+|---|---:|---:|---:|---|---|
+| values_parseable | 0 | 100.000% | 99% | Critical | PASS |
+| invoice_no_not_null | 0 | 100.000% | 99% | Critical | PASS |
+| unit_price_positive | 2,512 | 99.532% | 99% | Critical | PASS |
+| invoice_date_in_range | 0 | 100.000% | 99% | Critical | PASS |
+| quantity_sign_matches_invoice_type | 1,336 | 99.751% | 99% | Critical | PASS |
+| country_in_reference | 503 | 99.906% | 99% | Critical | PASS |
+| customer_id_not_null | 135,037 | 74.837% | 70% | Warning | PASS |
+| description_not_null | 1,454 | 99.729% | 99% | Warning | PASS |
+| stock_code_pattern | 2,989 | 99.443% | 98% | Warning | PASS |
+| invoice_stock_key_unique | 10,619 | 98.021% | 95% | Warning | PASS |
+
+The duplicate-removal measure is separate from these ten rules. The alert demonstration deliberately applies a temporary 100% threshold to `unit_price_positive` to show what a breach would look like; it does not change the configured threshold or fail the run.
 
 A record can violate more than one critical rule. Therefore, individual failure-reason counts can overlap even though each quarantined record is counted only once.
 
@@ -486,7 +505,7 @@ Potential future enhancements:
 
 - Configure scheduled Databricks Jobs.
 - Add run-over-run data quality trend tracking.
-- Introduce historical scorecard reporting.
+- Add run-over-run trend dashboards using the retained historical scorecards.
 - Build a quarantine review and remediation workflow.
 - Configure email or chat notifications.
 - Add automated governance metadata verification.
