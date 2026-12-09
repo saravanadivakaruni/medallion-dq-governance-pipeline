@@ -4,7 +4,7 @@
 # MAGIC 1. Preflight: confirm the Gold tables match the independent pandas check.
 # MAGIC 2. Add descriptions and tags to every table, driven by your governance files (ownership, classification, critical data elements).
 # MAGIC 3. Read the metadata back, and look at lineage and history.
-# MAGIC Every change is wrapped so that one feature your workspace does not support is reported and skipped, not fatal.
+# MAGIC Required table/column descriptions and tags are applied and verified; unsupported optional Delta constraints and lineage features are reported without blocking the run.
 
 # COMMAND ----------
 import re
@@ -77,15 +77,18 @@ def snake(text):
     """'Head of Sales Operations' -> 'head_of_sales_operations' (safe as a tag value)."""
     return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_")
 
-results = {"ok": 0, "failed": 0}
+results = {"ok": 0, "failed": 0, "required_failed": [], "optional_failed": []}
 
-def run(sql):
+def run(sql, required=True):
     try:
         spark.sql(sql)
         results["ok"] += 1
     except Exception as e:
         results["failed"] += 1
-        print("FAILED ", sql[:120], "->", str(e)[:150])
+        failure = {"sql": sql[:160], "error": str(e)[:300]}
+        (results["required_failed"] if required else results["optional_failed"]).append(failure)
+        level = "REQUIRED FAILURE" if required else "OPTIONAL WARNING"
+        print(level, sql[:120], "->", str(e)[:150])
 
 # COMMAND ----------
 # Tables: description and tags. Owner, steward, custodian and domain come from your ownership matrix.
@@ -95,7 +98,7 @@ DESCRIPTIONS = {
     "silver_retail": "Validated transactions: rows that passed every critical data quality rule.",
     "quarantine_retail": "Rows that broke at least one critical data quality rule, with the reasons in fail_reasons.",
     "gold_sales_monthly_by_country": "Monthly revenue, orders and units per country, sales lines only.",
-    "gold_top_products": "Revenue, units and orders per product code, sales lines only.",
+    "gold_top_products": "Product performance by stock code: revenue, units and orders for every valid product code; no top-N limit is applied.",
     "gold_dq_scorecard": "Data quality scorecard: pass rate and status for every rule in every run.",
     "gold_dq_dimension_summary": "Scorecard rolled up by data quality dimension.",
     "gold_run_summary": "One row per pipeline run with row counts for raw, duplicate, quarantined and clean data.",
@@ -156,6 +159,30 @@ for table in ["silver_staged", "silver_retail", "quarantine_retail"]:
         run(f"ALTER TABLE {SCHEMA}.{table} ALTER COLUMN `{col}` SET TAGS "
             f"('classification' = '{snake(classification[col])}', 'cde' = '{'true' if col in cdes else 'false'}')")
 print(f"columns described and tagged on 3 tables  | so far ok={results['ok']} failed={results['failed']}")
+ 
+# COMMAND ----------
+# Verify required governance metadata was actually written, not merely attempted.
+table_names_sql = ", ".join("'" + t + "'" for t in table_tags)
+column_tables_sql = ", ".join("'" + t + "'" for t in ["silver_staged", "silver_retail", "quarantine_retail"])
+n_table_tags = spark.sql(f"SELECT COUNT(*) FROM workspace.information_schema.table_tags WHERE schema_name = 'dq_pipeline' AND table_name IN ({table_names_sql})").first()[0]
+n_column_tags = spark.sql(f"SELECT COUNT(*) FROM workspace.information_schema.column_tags WHERE schema_name = 'dq_pipeline' AND table_name IN ({column_tables_sql})").first()[0]
+expected_table_tags = len(table_tags) * 5
+expected_column_tags = 3 * len(COLUMN_COMMENTS) * 2
+print(f"verified table tags: {n_table_tags} / {expected_table_tags} minimum expected")
+print(f"verified column tags: {n_column_tags} / {expected_column_tags} minimum expected")
+if n_table_tags < expected_table_tags:
+    results["required_failed"].append({"sql": "table tag read-back", "error": f"found {n_table_tags}; expected at least {expected_table_tags}"})
+if n_column_tags < expected_column_tags:
+    results["required_failed"].append({"sql": "column tag read-back", "error": f"found {n_column_tags}; expected at least {expected_column_tags}"})
+if results["required_failed"]:
+    raise Exception(f"Required Unity Catalog metadata was not fully applied or verified: {results['required_failed']}")
+if results["optional_failed"]:
+    print(f"Optional features unavailable: {len(results['optional_failed'])}; see warnings above.")
+else:
+    print("All required governance descriptions and tags were applied and verified.")
+
+# COMMAND ----------
+
 
 # COMMAND ----------
 # Read the governance metadata back from Unity Catalog
@@ -174,8 +201,8 @@ display(spark.sql("""SELECT table_name, comment FROM workspace.information_schem
 
 # COMMAND ----------
 # Optional: enforce the rules inside the table itself (Delta constraints). silver_retail already satisfies both.
-run(f"ALTER TABLE {SCHEMA}.silver_retail ALTER COLUMN InvoiceNo SET NOT NULL")
-run(f"ALTER TABLE {SCHEMA}.silver_retail ADD CONSTRAINT unit_price_positive CHECK (UnitPrice > 0)")
+run(f"ALTER TABLE {SCHEMA}.silver_retail ALTER COLUMN InvoiceNo SET NOT NULL", required=False)
+run(f"ALTER TABLE {SCHEMA}.silver_retail ADD CONSTRAINT unit_price_positive CHECK (UnitPrice > 0)", required=False)
 
 # COMMAND ----------
 # Audit trail and table facts (Delta keeps a history of every change)
@@ -200,3 +227,4 @@ except Exception as e:
     print("Lineage system table is not available here:", str(e)[:160])
 
 print(f"\nDONE. Statements ok={results['ok']} failed={results['failed']}")
+print(f"Required metadata failures: {len(results['required_failed'])}; optional feature warnings: {len(results['optional_failed'])}")

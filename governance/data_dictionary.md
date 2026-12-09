@@ -11,4 +11,4 @@
 | CustomerID | string | Customer identifier | Empty for guest checkouts | Yes | Yes | Confidential |
 | Country | string | Customer country | Must exist in ref_country (aliases EIRE, USA, RSA mapped) | No | No | Internal |
 | _bronze_row_id | bigint | Row id from the Bronze table, for traceability | System generated | No | No | Internal |
-| _run_id | string | Pipeline run that produced the row (yyyyMMddHHmmss) | System generated | No | No | Internal |
+| _run_id | string | Pipeline run that produced the row (yyyyMMddHHmmssSSS; 17 digits including milliseconds) | System generated | No | No | Internal |
