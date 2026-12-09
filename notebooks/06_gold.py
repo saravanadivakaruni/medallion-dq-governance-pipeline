@@ -69,16 +69,23 @@ scorecard = (checks.unionByName(dedupe)
     .withColumn("pass_rate_pct", F.round(100 * (C("records_checked") - C("records_failed")) / C("records_checked"), 3))
     .withColumn("status", F.when(C("pass_rate_pct") >= C("threshold_pct"), "PASS").otherwise("FAIL")))
 
-(scorecard.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+# Preserve scorecards from previous runs while replacing this run if the notebook is re-run.
+(scorecard.write.format("delta").mode("overwrite")
+    .option("replaceWhere", f"run_id = '{run_id}'")
+    .option("overwriteSchema", "true")
     .saveAsTable(f"{SCHEMA}.gold_dq_scorecard"))
 
 # One row per dimension, handy for a chart
-(spark.table(f"{SCHEMA}.gold_dq_scorecard")
+dimension_summary = (spark.table(f"{SCHEMA}.gold_dq_scorecard")
     .groupBy("run_id", "dimension")
     .agg(F.count("*").alias("rules"),
          F.sum(F.when(C("status") == "FAIL", 1).otherwise(0)).alias("failed_rules"),
-         F.min("pass_rate_pct").alias("lowest_pass_rate_pct"))
-    .write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+         F.min("pass_rate_pct").alias("lowest_pass_rate_pct")))
+
+# Keep historical dimension summaries and replace only the current run's rows.
+(dimension_summary.write.format("delta").mode("overwrite")
+    .option("replaceWhere", f"run_id = '{run_id}'")
+    .option("overwriteSchema", "true")
     .saveAsTable(f"{SCHEMA}.gold_dq_dimension_summary"))
 
 latest = spark.table(f"{SCHEMA}.gold_dq_scorecard").filter(C("run_id") == run_id)
