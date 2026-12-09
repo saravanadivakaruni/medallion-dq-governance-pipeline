@@ -31,7 +31,7 @@ print(f"raw rows: {raw_rows:,} | after removing exact duplicates: {rows_after_de
 # COMMAND ----------
 def clean_str(col):
     """Collapse repeated spaces, trim the ends, turn empty text into NULL."""
-    t = F.trim(F.regexp_replace(F.col(col), r"\\s+", " "))
+    t = F.trim(F.regexp_replace(F.col(col), r"\s+", " "))
     return F.when(t == "", None).otherwise(t)
 
 # try_cast / try_to_timestamp return NULL for bad values instead of crashing (serverless uses ANSI mode).
@@ -46,7 +46,7 @@ typed = (deduped
         F.expr("try_cast(_raw_qty as int)").alias("Quantity"),
         F.expr("try_to_timestamp(_raw_date, 'yyyy-MM-dd HH:mm:ss')").alias("InvoiceDate"),
         F.expr("try_cast(_raw_price as double)").alias("UnitPrice"),
-        F.regexp_replace(clean_str("CustomerID"), r"\\.0$", "").alias("CustomerID"),
+        F.regexp_replace(clean_str("CustomerID"), r"\.0$", "").alias("CustomerID"),
         clean_str("Country").alias("Country"),
         "_raw_qty", "_raw_date", "_raw_price", "_bronze_row_id", "_run_id"))
 
