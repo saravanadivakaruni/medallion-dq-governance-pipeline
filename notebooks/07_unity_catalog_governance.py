@@ -53,6 +53,10 @@ report(f"months {sales['m']} equals the pandas check", sales["m"] == EXPECTED["m
 
 run_id = spark.table(f"{SCHEMA}.silver_retail").select("_run_id").first()[0]
 summary = spark.table(f"{SCHEMA}.gold_run_summary").filter(C("run_id") == run_id).first()
+report(f"gold_run_summary contains exactly one row for run {run_id}", summary is not None,
+       "run notebook 06_gold.py successfully before governance")
+if summary is None:
+    raise Exception(f"Gold run summary is missing for run {run_id}; fix and rerun 06_gold.py before governance")
 for key in ["raw_rows", "exact_duplicates_removed", "staged_rows", "quarantined_rows", "clean_rows"]:
     report(f"run summary {key} = {summary[key]:,}", summary[key] == EXPECTED[key], f"pandas says {EXPECTED[key]:,}")
 
