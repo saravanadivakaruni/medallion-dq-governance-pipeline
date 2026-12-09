@@ -100,10 +100,15 @@ staged = typed.drop("_raw_qty", "_raw_date", "_raw_price")
 (staged.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
     .saveAsTable(f"{SCHEMA}.silver_staged"))
 
+RUN_LOG_TABLE = f"{SCHEMA}.pipeline_run_log"
+if spark.catalog.tableExists(RUN_LOG_TABLE):
+    # Make this step safe to re-run for the same Bronze run_id.
+    spark.sql(f"DELETE FROM {RUN_LOG_TABLE} WHERE run_id = '{run_id}'")
+
 (spark.createDataFrame(
         [(run_id, raw_rows, rows_after_dedupe, exact_duplicates_removed)],
         "run_id string, raw_rows long, rows_after_dedupe long, exact_duplicates_removed long")
     .withColumn("logged_ts", F.current_timestamp())
-    .write.format("delta").mode("append").saveAsTable(f"{SCHEMA}.pipeline_run_log"))
+    .write.format("delta").mode("append").saveAsTable(RUN_LOG_TABLE))
 
 print("saved silver_staged and pipeline_run_log for run", run_id)
