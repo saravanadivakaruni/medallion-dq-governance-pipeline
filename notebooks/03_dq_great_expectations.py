@@ -56,13 +56,13 @@ RULES = [
 EXPECTATIONS = {
     "values_parseable": gxe.ExpectColumnValuesToBeInSet(column="_parse_ok", value_set=[True]),
     "invoice_no_not_null": gxe.ExpectColumnValuesToNotBeNull(column="InvoiceNo"),
-    "unit_price_positive": gxe.ExpectColumnValuesToBeBetween(column="UnitPrice", min_value=0, strict_min=True),
-    "invoice_date_in_range": gxe.ExpectColumnValuesToBeBetween(column="InvoiceDate", min_value=DATE_MIN, max_value=DATE_MAX),
+    "unit_price_positive": gxe.ExpectColumnValuesToBeInSet(column="_unit_price_positive_ok", value_set=[True]),
+    "invoice_date_in_range": gxe.ExpectColumnValuesToBeInSet(column="_invoice_date_in_range_ok", value_set=[True]),
     "quantity_sign_matches_invoice_type": gxe.ExpectColumnValuesToBeInSet(column="_qty_sign_ok", value_set=[True]),
-    "country_in_reference": gxe.ExpectColumnValuesToBeInSet(column="Country", value_set=valid_countries),
+    "country_in_reference": gxe.ExpectColumnValuesToBeInSet(column="_country_in_reference_ok", value_set=[True]),
     "customer_id_not_null": gxe.ExpectColumnValuesToNotBeNull(column="CustomerID"),
     "description_not_null": gxe.ExpectColumnValuesToNotBeNull(column="Description"),
-    "stock_code_pattern": gxe.ExpectColumnValuesToMatchRegex(column="StockCode", regex=STOCK_PATTERN),
+    "stock_code_pattern": gxe.ExpectColumnValuesToBeInSet(column="_stock_code_pattern_ok", value_set=[True]),
     "invoice_stock_key_unique": gxe.ExpectCompoundColumnsToBeUnique(column_list=["InvoiceNo", "StockCode"]),
 }
 
