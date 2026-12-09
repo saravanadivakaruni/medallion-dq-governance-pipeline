@@ -16,3 +16,21 @@ Rows: 541,909 | Columns: 8 | Period: 2010-12-01 to 2011-12-09
 | 9 | Lower-case letters in StockCode | 1,977 | Consistency | Upper-case in Silver |
 | 10 | Same (InvoiceNo, StockCode), not exact duplicates | 10,615 rows | Uniqueness | Warning |
 | 11 | Descriptions with leading/trailing spaces | 113,453 | Consistency | Trim in Silver (verify with examples) |
+## Latest pipeline validation counts
+
+The table above is a source-profile snapshot taken before Silver exact-duplicate removal. The latest successfully validated pipeline run (`20261209092618228`) evaluated 536,641 staged rows after removing 5,268 exact duplicates. Its reported rule-failure counts were:
+
+| Rule | Failed rows after deduplication | Pass rate |
+|---|---:|---:|
+| values_parseable | 0 | 100.000% |
+| invoice_no_not_null | 0 | 100.000% |
+| unit_price_positive | 2,512 | 99.532% |
+| invoice_date_in_range | 0 | 100.000% |
+| quantity_sign_matches_invoice_type | 1,336 | 99.751% |
+| country_in_reference | 503 | 99.906% |
+| customer_id_not_null | 135,037 | 74.837% |
+| description_not_null | 1,454 | 99.729% |
+| stock_code_pattern | 2,989 | 99.443% |
+| invoice_stock_key_unique | 10,619 | 98.021% |
+
+These are rule-level failing-row counts, not mutually exclusive record counts: a row may fail more than one rule. They should not be directly compared with the source-profile snapshot without accounting for duplicate removal and standardisation.
