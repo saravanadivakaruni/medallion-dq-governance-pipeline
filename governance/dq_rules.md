@@ -37,9 +37,13 @@ parsed or reference-dependent fields.
 
 Validation flags are always TRUE or FALSE; NULL is not treated as a pass.
 
-Great Expectations, Soda Core, and PySpark must evaluate the same rule
-definitions and produce identical failing-row counts before the
-cross-engine comparison is considered successful.
+Great Expectations, Soda Core, and PySpark evaluate the same ten rule
+definitions. The comparison records the failing-row counts from each
+engine. A mismatch on a critical rule stops the pipeline; a mismatch on a
+warning rule is surfaced as a warning for investigation and does not stop
+quarantine processing. A successful preflight therefore guarantees
+critical-rule agreement, not necessarily warning-rule agreement.
 
-The compound uniqueness rule is evaluated separately and must also be
-tested for consistent NULL-key behavior across all three engines.
+The compound uniqueness rule uses a grouped/window-based calculation and
+must be checked for consistent NULL-key behavior across all three engines.
+The duplicate-removal metric is separate from these ten executable rules.
