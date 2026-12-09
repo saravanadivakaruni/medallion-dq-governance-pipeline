@@ -50,7 +50,7 @@ print("products:", spark.table(f"{SCHEMA}.gold_top_products").count())
 # COMMAND ----------
 # Gold table 3: the scorecard. Great Expectations is the main engine; all_agree says whether all engines matched.
 checks = (spark.table(f"{SCHEMA}.dq_check_results")
-    .filter(C("engine") == "great_expectations")
+    .filter((C("engine") == "great_expectations") & (C("run_id") == run_id))
     .select("run_id", "run_ts", "dimension", "check_name", "severity",
             "records_checked", "records_failed", "threshold_pct"))
 
@@ -58,7 +58,9 @@ agree = spark.table(f"{SCHEMA}.dq_engine_comparison").select("run_id", "check_na
 checks = checks.join(agree, ["run_id", "check_name"], "left")
 
 # The exact-duplicate removal from the Silver step is also a quality check (uniqueness)
-dedupe = (spark.table(f"{SCHEMA}.pipeline_run_log").dropDuplicates(["run_id"]).select(
+dedupe = (spark.table(f"{SCHEMA}.pipeline_run_log")
+    .filter(C("run_id") == run_id)
+    .dropDuplicates(["run_id"]).select(
     "run_id", C("logged_ts").alias("run_ts"),
     F.lit("Uniqueness").alias("dimension"), F.lit("exact_duplicate_rows").alias("check_name"),
     F.lit("critical").alias("severity"),
@@ -77,6 +79,7 @@ scorecard = (checks.unionByName(dedupe)
 
 # One row per dimension, handy for a chart
 dimension_summary = (spark.table(f"{SCHEMA}.gold_dq_scorecard")
+    .filter(C("run_id") == run_id)
     .groupBy("run_id", "dimension")
     .agg(F.count("*").alias("rules"),
          F.sum(F.when(C("status") == "FAIL", 1).otherwise(0)).alias("failed_rules"),
