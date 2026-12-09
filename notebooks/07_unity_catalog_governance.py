@@ -98,7 +98,7 @@ DESCRIPTIONS = {
     "silver_retail": "Validated transactions: rows that passed every critical data quality rule.",
     "quarantine_retail": "Rows that broke at least one critical data quality rule, with the reasons in fail_reasons.",
     "gold_sales_monthly_by_country": "Monthly revenue, orders and units per country, sales lines only.",
-    "gold_top_products": "Revenue, units and orders per product code, sales lines only.",
+    "gold_top_products": "Product performance by stock code: revenue, units and orders for every valid product code; no top-N limit is applied.",
     "gold_dq_scorecard": "Data quality scorecard: pass rate and status for every rule in every run.",
     "gold_dq_dimension_summary": "Scorecard rolled up by data quality dimension.",
     "gold_run_summary": "One row per pipeline run with row counts for raw, duplicate, quarantined and clean data.",
