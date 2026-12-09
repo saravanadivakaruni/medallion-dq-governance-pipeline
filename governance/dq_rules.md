@@ -44,6 +44,4 @@ warning rule is surfaced as a warning for investigation and does not stop
 quarantine processing. A successful preflight therefore guarantees
 critical-rule agreement, not necessarily warning-rule agreement.
 
-The compound uniqueness rule uses a grouped/window-based calculation and
-must be checked for consistent NULL-key behavior across all three engines.
-The duplicate-removal metric is separate from these ten executable rules.
+In the 9 December 2026 Databricks run, all three engines reported 10,619 failing rows for `invoice_stock_key_unique`, so the tested dataset showed matching results. This run-level agreement does not establish behavior for every possible NULL-key or malformed-input combination; those edge cases have not been separately exercised. The duplicate-removal metric is separate from these ten executable rules.
