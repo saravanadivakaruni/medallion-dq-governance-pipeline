@@ -86,7 +86,9 @@ display(latest.orderBy("dimension", "check_name"))
 
 # COMMAND ----------
 # Gold table 4: one summary row per run (these are the numbers for your README and resume)
-log = spark.table(f"{SCHEMA}.pipeline_run_log").filter(C("run_id") == run_id).first()
+log_rows = spark.table(f"{SCHEMA}.pipeline_run_log").filter(C("run_id") == run_id).collect()
+assert len(log_rows) == 1, f"expected exactly one pipeline_run_log row for {run_id}, found {len(log_rows)}"
+log = log_rows[0]
 n_quarantine = spark.table(f"{SCHEMA}.quarantine_retail").count()
 n_clean = silver.count()
 assert log.rows_after_dedupe == n_quarantine + n_clean, "staged rows must equal quarantined plus clean rows"

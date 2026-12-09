@@ -11,7 +11,7 @@ VOLUME = "/Volumes/workspace/dq_pipeline/raw_files"
 
 # COMMAND ----------
 # One id for this whole pipeline run, such as 20261127101530 (year, month, day, hour, minute, second)
-run_id = spark.sql("SELECT date_format(current_timestamp(), 'yyyyMMddHHmmss')").first()[0]
+run_id = spark.sql("SELECT date_format(current_timestamp(), 'yyyyMMddHHmmssSSS')").first()[0]
 
 # Read the CSV with every column as text (inferSchema = False)
 raw = (spark.read

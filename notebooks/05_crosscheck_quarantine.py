@@ -34,17 +34,28 @@ if hard_problems:
 staged = spark.table(f"{SCHEMA}.silver_staged")
 run_id = staged.select("_run_id").first()[0]
 staged_rows = staged.count()
-log = spark.table(f"{SCHEMA}.pipeline_run_log").filter(C("run_id") == run_id).first()
+log_rows = spark.table(f"{SCHEMA}.pipeline_run_log").filter(C("run_id") == run_id).collect()
+log = log_rows[0] if len(log_rows) == 1 else None
+report(f"exactly one pipeline_run_log row exists for run {run_id}",
+       len(log_rows) == 1, f"found {len(log_rows)} rows")
 report(f"silver_staged rows ({staged_rows:,}) equal rows_after_dedupe in pipeline_run_log",
        log is not None and staged_rows == log.rows_after_dedupe,
        f"log says {None if log is None else log.rows_after_dedupe}")
 
-per_engine = {r["engine"]: r["n"] for r in (spark.table(f"{SCHEMA}.dq_check_results")
-              .filter(C("run_id") == run_id).groupBy("engine").agg(F.count("*").alias("n")).collect())}
-report(f"Great Expectations results for run {run_id}: {per_engine.get('great_expectations', 0)} rules (need 10)",
-       per_engine.get("great_expectations", 0) == 10)
-report(f"Soda results for run {run_id}: {per_engine.get('soda', 0)} rules (need 10)",
-       per_engine.get("soda", 0) == 10, "run notebook 04 (Soda) before continuing", hard=True)
+engine_stats = (spark.table(f"{SCHEMA}.dq_check_results")
+    .filter(C("run_id") == run_id)
+    .groupBy("engine")
+    .agg(F.count("*").alias("n"), F.countDistinct("check_name").alias("distinct_rules"))
+    .collect())
+per_engine = {r["engine"]: r["n"] for r in engine_stats}
+per_engine_distinct = {r["engine"]: r["distinct_rules"] for r in engine_stats}
+report(f"Great Expectations results for run {run_id}: 10 unique rules",
+       per_engine.get("great_expectations", 0) == 10
+       and per_engine_distinct.get("great_expectations", 0) == 10)
+report(f"Soda results for run {run_id}: 10 unique rules",
+       per_engine.get("soda", 0) == 10
+       and per_engine_distinct.get("soda", 0) == 10,
+       "run notebook 04 (Soda) before continuing", hard=True)
 if hard_problems:
     raise Exception(f"Preflight failed: {hard_problems}")
 
