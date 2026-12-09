@@ -210,6 +210,18 @@ The row-count reconciliation is `536,641 = 3,015 + 533,626`. The quarantine perc
 
 The independent pandas reconciliation passed for total units, revenue (within £5), product count, month count, and the pipeline row-count metrics. Historical scorecards were also verified for runs `20261127043900` and `20261209092618228` (11 scorecard rows and 5 dimension-summary rows per run).
 
+### Additional Databricks verification (9 December 2026)
+
+The following runtime checks were performed against the tested dataset and the two listed pipeline runs:
+
+- All expected table-level and column-level Unity Catalog tag checks returned zero missing-tag rows.
+- All ten executable rules had matching failed-row counts across Great Expectations, Soda, and PySpark; every `all_agree` result was `true`.
+- Staging contained 536,641 rows, including 5,268 exact duplicates removed from the 541,909 source rows.
+- For both runs `20261209092618228` and `20261127043900`, row counts reconciled: 536,641 staged = 3,015 quarantined + 533,626 clean.
+- StockCode null checks returned zero nulls in both staging and clean Silver. The warning-level product-code pattern check reported 2,989 failures in staging and 2,954 in clean Silver; these values are retained by design because legitimate non-product charge codes do not necessarily match the product-code pattern.
+
+These checks establish the observed results for the tested data and runs; they are not proof for every possible input or rerun/failure scenario. One implementation limitation remains: the Unity Catalog notebook's tag preflight compares aggregate tag counts rather than verifying each required tag/value against its specific table or column. The tested metadata checks found no missing expected tags, but the preflight logic itself could fail to detect a misplaced or incorrectly valued tag.
+
 ### Validation Engine Comparison
 
 In the latest run, Great Expectations and Soda each produced ten rule results, and the preflight checks passed. The cross-engine notebook compares Great Expectations, Soda, and PySpark failure counts for every rule. A disagreement on a critical rule stops the pipeline; warning-rule disagreements are printed for review but do not stop quarantine processing. Do not interpret a successful preflight as proof that every warning-level count matched unless the comparison output confirms it.
